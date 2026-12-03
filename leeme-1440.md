@@ -4,7 +4,8 @@
 - **Código Principal:** [`detector_fraude1440.py`](./detector_fraude1440.py)
 - **Dataset Generado:** [`datos/transacciones.csv`](./datos/transacciones.csv)
 
----
+## Banco
+![alt text](image-6.png)
 
 ## 1. Estructura de Carpetas y Archivos
 ![alt text](image-5.png)
