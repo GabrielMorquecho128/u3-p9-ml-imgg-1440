@@ -70,8 +70,10 @@ fraudes_desc = df[(df['Etiqueta_Conocida'] == -1) & (df['Prediccion_Final'] == 1
 print('\nEjemplos de fraudes descubiertos automaticamente (estaban en -1):')
 print(fraudes_desc[['Transaccion_ID', 'Monto_USD', 'Hora_Dia', 'Estado_Final']].head(5).to_string(index=False))
 
-# 4. Grafica Antes vs Despues
-fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+# 4. Unica Grafica de Resultados (Antes vs Despues) con Nombre y NC
+fig, axes = plt.subplots(1, 2, figsize=(14, 5.8))
+fig.suptitle('UIII Act 9: Deteccion de Fraude Bancario (Aprendizaje Semisupervisado)\nAlumno: Marco Morquecho | Numero de Control: 1440', fontsize=13, fontweight='bold')
+
 sns.scatterplot(data=df, x='Hora_Dia', y='Monto_USD', hue='Etiqueta_Conocida', palette={-1: 'lightgray', 0: 'dodgerblue', 1: 'crimson'}, s=90, ax=axes[0])
 axes[0].set_title('1. Datos Iniciales (90% Sin Etiquetar en Gris)')
 axes[0].set_xlabel('Hora del Dia (0 - 24 hrs)')
@@ -81,8 +83,9 @@ sns.scatterplot(data=df, x='Hora_Dia', y='Monto_USD', hue='Estado_Final', palett
 axes[1].set_title('2. Resultado Semisupervisado (Etiquetas Propagadas)')
 axes[1].set_xlabel('Hora del Dia (0 - 24 hrs)')
 axes[1].set_ylabel('Monto de Transaccion ($ USD)')
-plt.tight_layout()
-plt.savefig('img/01_antes_vs_despues.png', dpi=150)
+
+plt.tight_layout(rect=[0, 0, 1, 0.90])
+plt.savefig('img/resultado_fraude-1440.png', dpi=150)
 plt.close()
 
 # 5. Reto 1: Evaluacion de precision real con accuracy_score
@@ -98,26 +101,16 @@ print(classification_report(etiquetas_reales, df['Prediccion_Final'], target_nam
 # - threshold=0.85: Equilibrio ideal entre velocidad de propagacion y seguridad.
 # - threshold=0.99: Muy estricto; aumenta las iteraciones y deja sin etiquetar (-1)
 #   los casos frontera que no superan 99% de consenso, maximizando seguridad.
-# - threshold=0.60: Muy permisivo; converge en 1 sola iteracion, pero reduce la
-#   seguridad del modelo ante datos con ruido por riesgo de sesgo de confirmacion.
+# - threshold=0.60: Muy permisivo; clasifica desde 60% de confianza en 1 ronda,
+#   pero reduce la seguridad del modelo ante datos con ruido.
 print('--- 5. RETO 2: PRUEBA DE UMBRALES (0.85 vs 0.99 vs 0.60) ---')
-umbrales = [0.85, 0.99, 0.60]
-fig_u, axes_u = plt.subplots(1, 3, figsize=(15, 4.5))
-for i, th in enumerate(umbrales):
+for th in [0.85, 0.99, 0.60]:
     clf_th = SelfTrainingClassifier(estimator=RandomForestClassifier(n_estimators=100, random_state=42), threshold=th, verbose=False)
     clf_th.fit(X_escalado, y_semi)
     pred_th = clf_th.predict(X_escalado)
     acc_th = accuracy_score(etiquetas_reales, pred_th) * 100
     sin_etq = int(np.sum(clf_th.transduction_ == -1))
     print(f'Threshold={th:.2f} | Iteraciones={clf_th.n_iter_} | Sin etiquetar={sin_etq} | Precision={acc_th:.2f}%')
-    est_th = pd.Series(pred_th).map({0: 'Legitima', 1: 'FRAUDE DETECTADO'})
-    sns.scatterplot(x=df['Hora_Dia'], y=df['Monto_USD'], hue=est_th, palette={'Legitima': 'dodgerblue', 'FRAUDE DETECTADO': 'crimson'}, s=75, ax=axes_u[i])
-    axes_u[i].set_title(f'Umbral {th:.2f} (Iter: {clf_th.n_iter_} | Acc: {acc_th:.1f}%)')
-    axes_u[i].set_xlabel('Hora del Dia')
-    axes_u[i].set_ylabel('Monto ($ USD)')
-plt.tight_layout()
-plt.savefig('img/02_comparativa_umbrales.png', dpi=150)
-plt.close()
 
 # 7. Reto 3: Evaluador en tiempo real
 def evaluar_tarjeta(monto_usd, hora_dia):
@@ -126,24 +119,12 @@ def evaluar_tarjeta(monto_usd, hora_dia):
     pred = int(modelo_semisupervisado.predict(muestra_esc)[0])
     conf = float(modelo_semisupervisado.predict_proba(muestra_esc)[0][pred]) * 100
     estado = 'BLOQUEAR TARJETA (FRAUDE)' if pred == 1 else 'APROBAR TRANSACCION (LEGITIMA)'
-    return estado, conf, pred
+    return estado, conf
 
 print('\n--- 6. RETO 3: EVALUADOR DE TRANSACCIONES EN TIEMPO REAL ---')
-pruebas = [(2100.0, 2.5), (135.0, 14.0), (1750.0, 3.0), (95.0, 17.5)]
-fig_rt, ax_rt = plt.subplots(figsize=(8, 5))
-sns.scatterplot(data=df, x='Hora_Dia', y='Monto_USD', hue='Estado_Final', palette={'Legitima': 'dodgerblue', 'FRAUDE DETECTADO': 'crimson'}, alpha=0.45, s=70, ax=ax_rt)
-for m_u, h_u in pruebas:
-    estado_u, conf_u, pred_u = evaluar_tarjeta(m_u, h_u)
+for m_u, h_u in [(2100.0, 2.5), (135.0, 14.0), (1750.0, 3.0), (95.0, 17.5)]:
+    estado_u, conf_u = evaluar_tarjeta(m_u, h_u)
     print(f'Consulta -> Monto: ${m_u:,.2f} USD | Hora: {h_u} hrs => {estado_u} (Confianza: {conf_u:.2f}%)')
-    color_pt = 'darkred' if pred_u == 1 else 'navy'
-    ax_rt.scatter([h_u], [m_u], color=color_pt, marker='X', s=200, zorder=5)
-    ax_rt.annotate(f'${m_u:.0f} ({h_u}h)', (h_u + 0.3, m_u + 40), fontsize=9, fontweight='bold')
-ax_rt.set_title('Evaluador en Tiempo Real - Consultas Clasificadas')
-ax_rt.set_xlabel('Hora del Dia (0 - 24 hrs)')
-ax_rt.set_ylabel('Monto de Transaccion ($ USD)')
-plt.tight_layout()
-plt.savefig('img/03_evaluador_tiempo_real.png', dpi=150)
-plt.close()
 
 # ===========================================================================
 # Alumno: Marco Morquecho | NC: 1440
